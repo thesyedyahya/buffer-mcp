@@ -253,6 +253,163 @@ DERIVED_TOOLS: list[types.Tool] = [
             "additionalProperties": True,
         },
     ),
+    types.Tool(
+        name="posting_cadence",
+        description=(
+            "Publishing cadence per channel — posts/day average, longest gap "
+            "between sent posts, last-N-days post counts, and any 'silent' "
+            "stretches longer than `gap_threshold_days`. Use this when the "
+            "question is 'are we posting consistently?' or 'when did we go "
+            "quiet on Twitter?'."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "days": {"type": "integer", "description": "Window in days (default 30)", "default": 30},
+                "gap_threshold_days": {"type": "integer", "description": "Flag gaps longer than this (default 3)", "default": 3},
+            },
+            "additionalProperties": True,
+        },
+    ),
+    types.Tool(
+        name="best_publishing_times",
+        description=(
+            "Hour-of-day and day-of-week histogram of when posts actually "
+            "publish (uses `sentAt`). NOT engagement-optimized — this is "
+            "where you currently publish, useful for sanity-checking the "
+            "Buffer schedule against the team's intended cadence.\n\n"
+            "Returns a 24x7 sparse matrix per channel + the top 5 most "
+            "common publish slots overall."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "days": {"type": "integer", "description": "Window in days (default 90 — needs volume to be useful)", "default": 90},
+                "timezone": {"type": "string", "description": "IANA timezone to bucket times in (default UTC)", "default": "UTC"},
+            },
+            "additionalProperties": True,
+        },
+    ),
+    types.Tool(
+        name="tag_analytics",
+        description=(
+            "Which tags are used most across the post catalogue. Returns "
+            "tag-usage counts, % of posts that are tagged at all (untagged "
+            "ratio), and tag-usage per channel. Useful for tag taxonomy "
+            "audits: 'which tags are stale, which platforms are we under-"
+            "tagging, are we using 50 tags or 5?'"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "days": {"type": "integer", "description": "Window in days (default 90)", "default": 90},
+            },
+            "additionalProperties": True,
+        },
+    ),
+    types.Tool(
+        name="daily_limits_status",
+        description=(
+            "Per-channel posting headroom for today using Buffer's native "
+            "`dailyPostingLimits` query (different from our other tools — "
+            "this is platform-side rate limit info, not Buffer-side queue "
+            "info). Tells you how many posts each channel can still send "
+            "today before hitting Twitter/LinkedIn/etc. daily caps.\n\n"
+            "Surfaces this as 'safe / approaching limit / blocked' per "
+            "channel so the LLM can decide whether to schedule more posts "
+            "today or push to tomorrow."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "warn_threshold_pct": {
+                    "type": "integer",
+                    "description": "Mark a channel 'approaching limit' when used >= this % of daily limit (default 80)",
+                    "default": 80,
+                },
+            },
+            "additionalProperties": True,
+        },
+    ),
+    types.Tool(
+        name="duplicate_post_check",
+        description=(
+            "Find near-duplicate posts in the recent post catalogue. Uses "
+            "token-set Jaccard similarity on the post text. Useful BEFORE "
+            "scheduling a new post (paste the draft and check) and as a "
+            "weekly audit ('are we cross-posting the same content N times "
+            "by mistake?').\n\n"
+            "Reports pairs with similarity >= `min_similarity` (0.0-1.0)."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "days": {"type": "integer", "description": "Window in days (default 60)", "default": 60},
+                "min_similarity": {"type": "number", "description": "Jaccard similarity threshold 0.0-1.0 (default 0.6)", "default": 0.6},
+                "draft_text": {"type": "string", "description": "Optional: text to compare against the catalogue (e.g. a new draft you're about to schedule)", "default": ""},
+            },
+            "additionalProperties": True,
+        },
+    ),
+    types.Tool(
+        name="channel_workload_balance",
+        description=(
+            "Compare actual publishing volume per channel against an "
+            "intended target. Pass `target_posts_per_week` (e.g. 5) — "
+            "returns per-channel 'over-served / on-target / under-served' "
+            "labels plus the delta from target.\n\n"
+            "Useful for cross-team alignment: 'we said 3 LinkedIn posts/wk "
+            "but only doing 1' — surface that quickly without manual "
+            "counting."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "target_posts_per_week": {"type": "number", "description": "Target weekly volume per channel (default 5)", "default": 5},
+                "weeks": {"type": "integer", "description": "Lookback in weeks (default 4)", "default": 4},
+            },
+            "additionalProperties": True,
+        },
+    ),
+    types.Tool(
+        name="idea_pipeline_summary",
+        description=(
+            "Content-pipeline snapshot focused on UPSTREAM posts (drafts, "
+            "needs-approval, ideas). Most posts_summary attention is on the "
+            "published side — this one inverts that, showing what's NOT yet "
+            "out the door, how old the oldest draft is, and which channels "
+            "have an empty upcoming pipeline.\n\n"
+            "Useful as a daily stand-up snapshot for content/marketing "
+            "teams."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "days": {"type": "integer", "description": "Window in days (default 30)", "default": 30},
+            },
+            "additionalProperties": True,
+        },
+    ),
+    types.Tool(
+        name="posts_activity_log",
+        description=(
+            "Time-sorted activity log of recent post events — created, "
+            "scheduled, sent, failed — across all channels. Like a 'recent "
+            "activity' feed for content ops. Each entry includes time, "
+            "channel, action, post id, and a text excerpt.\n\n"
+            "Use this when the user asks 'what happened on Buffer "
+            "yesterday / this week' — gives a chronological view rather "
+            "than the aggregated views the other tools produce."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "days": {"type": "integer", "description": "Window in days (default 7)", "default": 7},
+                "limit": {"type": "integer", "description": "Max events to return (default 100)", "default": 100},
+            },
+            "additionalProperties": True,
+        },
+    ),
 ]
 
 
@@ -706,10 +863,595 @@ async def _handle_export_posts_to_csv(args: dict) -> list[types.TextContent]:
     return [types.TextContent(type="text", text=output)]
 
 
+# =============================================================================
+# Advanced derived tools — added in v0.2
+# =============================================================================
+
+def _parse_dt(value):
+    """Parse Buffer's ISO-8601 strings into aware datetime. Returns None if
+    unparseable."""
+    if not value:
+        return None
+    try:
+        return dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+
+
+def _tokens(text: str) -> set[str]:
+    """Lowercase word-token set used for Jaccard similarity. Strips URLs and
+    common social punctuation."""
+    import re
+    if not text:
+        return set()
+    text = re.sub(r"https?://\S+", " ", text)
+    text = re.sub(r"[^\w؀-ۿ]+", " ", text, flags=re.UNICODE)
+    return {t for t in text.lower().split() if len(t) >= 3}
+
+
+def _jaccard(a: set, b: set) -> float:
+    if not a and not b:
+        return 0.0
+    inter = len(a & b)
+    union = len(a | b)
+    return inter / union if union else 0.0
+
+
+async def _handle_posting_cadence(args: dict) -> list[types.TextContent]:
+    days = int(args.get("days", 30))
+    gap_threshold = int(args.get("gap_threshold_days", 3))
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+
+    async with _upstream_session() as s:
+        org_id, channels = await _fetch_org_id_and_channels(s)
+        chan_by_id = {c["id"]: c for c in channels if c.get("id")}
+        posts_resp = await s.call_tool("list_posts", {"organizationId": org_id, "limit": 200})
+        posts = _all_posts(_extract_json(posts_resp.content))
+
+    # Group sent posts by channel
+    sent_per_channel: dict[str, list[dt.datetime]] = {}
+    for p in posts:
+        if (p.get("status") or "").lower() != "sent":
+            continue
+        when = _parse_dt(p.get("sentAt") or p.get("createdAt"))
+        if not when or when < cutoff:
+            continue
+        ch_id = p.get("channelId") or "unknown"
+        sent_per_channel.setdefault(ch_id, []).append(when)
+
+    out = []
+    for ch in channels:
+        ch_id = ch.get("id")
+        times = sorted(sent_per_channel.get(ch_id, []))
+        if not times:
+            out.append({
+                "channel_id": ch_id,
+                "service": ch.get("service"),
+                "name": ch.get("displayName") or ch.get("name"),
+                "posts_in_window": 0,
+                "posts_per_day_avg": 0,
+                "longest_gap_days": None,
+                "longest_gap_started": None,
+                "silent_streaks": [],
+            })
+            continue
+        # Posts/day average
+        window_days = max(days, 1)
+        avg = round(len(times) / window_days, 2)
+        # Longest gap
+        gaps = []
+        for i in range(1, len(times)):
+            delta = (times[i] - times[i - 1]).total_seconds() / 86400.0
+            gaps.append((delta, times[i - 1].isoformat(), times[i].isoformat()))
+        # Trailing gap from last post to now
+        now = dt.datetime.now(dt.timezone.utc)
+        trailing_delta = (now - times[-1]).total_seconds() / 86400.0
+        gaps.append((trailing_delta, times[-1].isoformat(), now.isoformat()))
+        longest = max(gaps, key=lambda x: x[0]) if gaps else None
+        # Silent streaks above threshold
+        silent = [
+            {"gap_days": round(g[0], 1), "started": g[1], "ended": g[2]}
+            for g in gaps if g[0] >= gap_threshold
+        ]
+        silent.sort(key=lambda x: x["gap_days"], reverse=True)
+        out.append({
+            "channel_id": ch_id,
+            "service": ch.get("service"),
+            "name": ch.get("displayName") or ch.get("name"),
+            "posts_in_window": len(times),
+            "posts_per_day_avg": avg,
+            "longest_gap_days": round(longest[0], 1) if longest else None,
+            "longest_gap_started": longest[1] if longest else None,
+            "silent_streaks": silent[:5],
+        })
+
+    out.sort(key=lambda x: x["posts_in_window"], reverse=True)
+    return [types.TextContent(type="text", text=json.dumps(_credited({
+        "window_days": days,
+        "gap_threshold_days": gap_threshold,
+        "channels": out,
+    }), indent=2, ensure_ascii=False))]
+
+
+async def _handle_best_publishing_times(args: dict) -> list[types.TextContent]:
+    days = int(args.get("days", 90))
+    tz_name = args.get("timezone") or "UTC"
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(tz_name)
+    except Exception:
+        tz = dt.timezone.utc
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+
+    async with _upstream_session() as s:
+        org_id, channels = await _fetch_org_id_and_channels(s)
+        chan_by_id = {c["id"]: c for c in channels if c.get("id")}
+        posts_resp = await s.call_tool("list_posts", {"organizationId": org_id, "limit": 200})
+        posts = _all_posts(_extract_json(posts_resp.content))
+
+    DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    overall: dict[tuple[int, int], int] = {}
+    per_channel: dict[str, dict[tuple[int, int], int]] = {}
+
+    for p in posts:
+        if (p.get("status") or "").lower() != "sent":
+            continue
+        when = _parse_dt(p.get("sentAt"))
+        if not when or when < cutoff:
+            continue
+        local = when.astimezone(tz)
+        key = (local.weekday(), local.hour)
+        overall[key] = overall.get(key, 0) + 1
+        ch_id = p.get("channelId") or "unknown"
+        per_channel.setdefault(ch_id, {})
+        per_channel[ch_id][key] = per_channel[ch_id].get(key, 0) + 1
+
+    top_slots = sorted(overall.items(), key=lambda x: x[1], reverse=True)[:5]
+    channel_summaries = []
+    for ch_id, slots in per_channel.items():
+        ch = chan_by_id.get(ch_id, {})
+        top = sorted(slots.items(), key=lambda x: x[1], reverse=True)[:3]
+        channel_summaries.append({
+            "channel_id": ch_id,
+            "service": ch.get("service"),
+            "name": ch.get("displayName") or ch.get("name"),
+            "total_sent": sum(slots.values()),
+            "top_slots": [
+                {"day_of_week": DAY_NAMES[d], "hour": h, "count": c}
+                for (d, h), c in top
+            ],
+        })
+
+    return [types.TextContent(type="text", text=json.dumps(_credited({
+        "window_days": days,
+        "timezone": tz_name,
+        "total_sent_in_window": sum(overall.values()),
+        "top_publishing_slots": [
+            {"day_of_week": DAY_NAMES[d], "hour": h, "count": c}
+            for (d, h), c in top_slots
+        ],
+        "channels": channel_summaries,
+    }), indent=2, ensure_ascii=False))]
+
+
+async def _handle_tag_analytics(args: dict) -> list[types.TextContent]:
+    days = int(args.get("days", 90))
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+
+    async with _upstream_session() as s:
+        org_id, channels = await _fetch_org_id_and_channels(s)
+        chan_by_id = {c["id"]: c for c in channels if c.get("id")}
+        posts_resp = await s.call_tool("list_posts", {"organizationId": org_id, "limit": 200})
+        posts = _all_posts(_extract_json(posts_resp.content))
+
+    tag_counts: dict[str, int] = {}
+    tagged = 0
+    untagged = 0
+    per_channel_tags: dict[str, dict[str, int]] = {}
+
+    for p in posts:
+        when = _parse_dt(p.get("createdAt"))
+        if not when or when < cutoff:
+            continue
+        tags = p.get("tags") or []
+        if not isinstance(tags, list):
+            tags = []
+        ch_id = p.get("channelId") or "unknown"
+        if not tags:
+            untagged += 1
+            continue
+        tagged += 1
+        for t in tags:
+            label = (t.get("name") if isinstance(t, dict) else str(t)) or "(unnamed)"
+            tag_counts[label] = tag_counts.get(label, 0) + 1
+            per_channel_tags.setdefault(ch_id, {})
+            per_channel_tags[ch_id][label] = per_channel_tags[ch_id].get(label, 0) + 1
+
+    top_tags = sorted(tag_counts.items(), key=lambda x: x[1], reverse=True)[:20]
+    channels_out = []
+    for ch_id, counts in per_channel_tags.items():
+        ch = chan_by_id.get(ch_id, {})
+        top = sorted(counts.items(), key=lambda x: x[1], reverse=True)[:5]
+        channels_out.append({
+            "channel_id": ch_id,
+            "service": ch.get("service"),
+            "name": ch.get("displayName") or ch.get("name"),
+            "top_tags": [{"tag": t, "count": c} for t, c in top],
+        })
+
+    total_in_window = tagged + untagged
+    return [types.TextContent(type="text", text=json.dumps(_credited({
+        "window_days": days,
+        "total_posts": total_in_window,
+        "tagged_posts": tagged,
+        "untagged_posts": untagged,
+        "untagged_ratio_pct": round((untagged / total_in_window * 100), 1) if total_in_window else 0,
+        "unique_tags": len(tag_counts),
+        "top_tags": [{"tag": t, "count": c} for t, c in top_tags],
+        "channels": channels_out,
+    }), indent=2, ensure_ascii=False))]
+
+
+async def _handle_daily_limits_status(args: dict) -> list[types.TextContent]:
+    warn_pct = int(args.get("warn_threshold_pct", 80))
+
+    async with _upstream_session() as s:
+        org_id, channels = await _fetch_org_id_and_channels(s)
+        chan_ids = [c["id"] for c in channels if c.get("id")]
+        if not chan_ids:
+            return [types.TextContent(type="text", text=json.dumps(_credited({
+                "channels": [], "note": "No channels found",
+            })))]
+        # Use execute_query against the dailyPostingLimits surface — not
+        # exposed as a Buffer MCP tool natively but available in the schema.
+        # Fields per Buffer's DailyPostingLimitStatus type — verified via
+        # introspection. There's no nested `currentDay` — the counters are
+        # flat: sent (today), scheduled (today), limit (per-day cap),
+        # isAtLimit (boolean).
+        query = """
+        query($input: DailyPostingLimitsInput!) {
+          dailyPostingLimits(input: $input) {
+            channelId
+            sent
+            scheduled
+            limit
+            isAtLimit
+          }
+        }
+        """
+        try:
+            resp = await s.call_tool(
+                "execute_query",
+                {
+                    "summary": "Check today's per-channel posting limits to see how many more posts each channel can send before hitting platform daily caps.",
+                    "query": query,
+                    # DailyPostingLimitsInput only takes channelIds + optional
+                    # date — no organizationId field, verified via introspection.
+                    "variables": {"input": {"channelIds": chan_ids}},
+                },
+            )
+            data = _extract_json(resp.content)
+            # If the upstream returned a plain error string rather than JSON,
+            # surface it cleanly rather than crashing on .get(...).
+            if not isinstance(data, dict):
+                return [types.TextContent(type="text", text=json.dumps(_credited({
+                    "error": f"daily limits query rejected: {data}",
+                    "channels": [],
+                })))]
+            limits = (
+                (data.get("data") or {}).get("dailyPostingLimits")
+                or data.get("dailyPostingLimits")
+                or []
+            )
+        except Exception as e:
+            return [types.TextContent(type="text", text=json.dumps(_credited({
+                "error": f"daily limits query failed: {e}",
+                "channels": [],
+            })))]
+
+    chan_by_id = {c["id"]: c for c in channels if c.get("id")}
+    out = []
+    for entry in limits if isinstance(limits, list) else []:
+        ch_id = entry.get("channelId")
+        ch = chan_by_id.get(ch_id, {})
+        sent = entry.get("sent") or 0
+        scheduled = entry.get("scheduled") or 0
+        limit = entry.get("limit") or 0
+        is_at_limit = bool(entry.get("isAtLimit"))
+        used_pct = round((sent / limit * 100), 1) if limit else 0
+        if not limit:
+            state = "no_limit"
+        elif is_at_limit or sent >= limit:
+            state = "blocked"
+        elif used_pct >= warn_pct:
+            state = "approaching_limit"
+        else:
+            state = "safe"
+        out.append({
+            "channel_id": ch_id,
+            "service": ch.get("service"),
+            "name": ch.get("displayName") or ch.get("name"),
+            "sent_today": sent,
+            "scheduled_today": scheduled,
+            "daily_limit": limit,
+            "headroom": (limit - sent) if limit else None,
+            "used_pct": used_pct,
+            "is_at_limit": is_at_limit,
+            "state": state,
+        })
+
+    return [types.TextContent(type="text", text=json.dumps(_credited({
+        "warn_threshold_pct": warn_pct,
+        "channels": out,
+        "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }), indent=2, ensure_ascii=False))]
+
+
+async def _handle_duplicate_post_check(args: dict) -> list[types.TextContent]:
+    days = int(args.get("days", 60))
+    min_sim = float(args.get("min_similarity", 0.6))
+    draft = args.get("draft_text") or ""
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+
+    async with _upstream_session() as s:
+        org_id, channels = await _fetch_org_id_and_channels(s)
+        chan_by_id = {c["id"]: c for c in channels if c.get("id")}
+        posts_resp = await s.call_tool("list_posts", {"organizationId": org_id, "limit": 200})
+        posts = _all_posts(_extract_json(posts_resp.content))
+
+    # Filter to window + index tokens
+    indexed = []
+    for p in posts:
+        when = _parse_dt(p.get("createdAt"))
+        if not when or when < cutoff:
+            continue
+        text = p.get("text") or ""
+        toks = _tokens(text)
+        if len(toks) < 3:
+            continue
+        indexed.append({
+            "id": p.get("id"),
+            "channel_id": p.get("channelId"),
+            "text": text,
+            "tokens": toks,
+            "created_at": p.get("createdAt"),
+        })
+
+    duplicates = []
+
+    if draft:
+        draft_toks = _tokens(draft)
+        for it in indexed:
+            sim = _jaccard(draft_toks, it["tokens"])
+            if sim >= min_sim:
+                duplicates.append({
+                    "mode": "draft_vs_existing",
+                    "similarity": round(sim, 2),
+                    "existing_post_id": it["id"],
+                    "existing_channel": chan_by_id.get(it["channel_id"], {}).get("displayName"),
+                    "existing_text": (it["text"][:140] + "…") if len(it["text"]) > 140 else it["text"],
+                    "existing_created_at": it["created_at"],
+                })
+    else:
+        # Pairwise — O(n^2) but n is bounded to ~200
+        for i in range(len(indexed)):
+            for j in range(i + 1, len(indexed)):
+                sim = _jaccard(indexed[i]["tokens"], indexed[j]["tokens"])
+                if sim >= min_sim:
+                    duplicates.append({
+                        "mode": "existing_vs_existing",
+                        "similarity": round(sim, 2),
+                        "post_a": {
+                            "id": indexed[i]["id"],
+                            "channel": chan_by_id.get(indexed[i]["channel_id"], {}).get("displayName"),
+                            "text": (indexed[i]["text"][:120] + "…") if len(indexed[i]["text"]) > 120 else indexed[i]["text"],
+                            "created_at": indexed[i]["created_at"],
+                        },
+                        "post_b": {
+                            "id": indexed[j]["id"],
+                            "channel": chan_by_id.get(indexed[j]["channel_id"], {}).get("displayName"),
+                            "text": (indexed[j]["text"][:120] + "…") if len(indexed[j]["text"]) > 120 else indexed[j]["text"],
+                            "created_at": indexed[j]["created_at"],
+                        },
+                    })
+
+    duplicates.sort(key=lambda x: x["similarity"], reverse=True)
+
+    return [types.TextContent(type="text", text=json.dumps(_credited({
+        "window_days": days,
+        "min_similarity": min_sim,
+        "posts_indexed": len(indexed),
+        "mode": "draft_vs_existing" if draft else "existing_vs_existing",
+        "duplicate_count": len(duplicates),
+        "duplicates": duplicates[:50],
+    }), indent=2, ensure_ascii=False))]
+
+
+async def _handle_channel_workload_balance(args: dict) -> list[types.TextContent]:
+    target = float(args.get("target_posts_per_week", 5))
+    weeks = int(args.get("weeks", 4))
+    days = weeks * 7
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+
+    async with _upstream_session() as s:
+        org_id, channels = await _fetch_org_id_and_channels(s)
+        chan_by_id = {c["id"]: c for c in channels if c.get("id")}
+        posts_resp = await s.call_tool("list_posts", {"organizationId": org_id, "limit": 200})
+        posts = _all_posts(_extract_json(posts_resp.content))
+
+    sent_per_channel: dict[str, int] = {}
+    for p in posts:
+        if (p.get("status") or "").lower() != "sent":
+            continue
+        when = _parse_dt(p.get("sentAt") or p.get("createdAt"))
+        if not when or when < cutoff:
+            continue
+        ch_id = p.get("channelId") or "unknown"
+        sent_per_channel[ch_id] = sent_per_channel.get(ch_id, 0) + 1
+
+    target_total = target * weeks
+    out = []
+    for ch in channels:
+        ch_id = ch.get("id")
+        actual = sent_per_channel.get(ch_id, 0)
+        actual_per_week = round(actual / max(weeks, 1), 2)
+        delta_per_week = round(actual_per_week - target, 2)
+        if delta_per_week > target * 0.3:
+            label = "over_served"
+        elif delta_per_week < -target * 0.3:
+            label = "under_served"
+        else:
+            label = "on_target"
+        out.append({
+            "channel_id": ch_id,
+            "service": ch.get("service"),
+            "name": ch.get("displayName") or ch.get("name"),
+            "actual_total": actual,
+            "actual_per_week": actual_per_week,
+            "target_per_week": target,
+            "delta_per_week": delta_per_week,
+            "label": label,
+        })
+
+    out.sort(key=lambda x: x["delta_per_week"])
+    return [types.TextContent(type="text", text=json.dumps(_credited({
+        "weeks_analyzed": weeks,
+        "target_posts_per_week": target,
+        "channels": out,
+    }), indent=2, ensure_ascii=False))]
+
+
+async def _handle_idea_pipeline_summary(args: dict) -> list[types.TextContent]:
+    days = int(args.get("days", 30))
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+
+    async with _upstream_session() as s:
+        org_id, channels = await _fetch_org_id_and_channels(s)
+        chan_by_id = {c["id"]: c for c in channels if c.get("id")}
+        posts_resp = await s.call_tool("list_posts", {"organizationId": org_id, "limit": 200})
+        posts = _all_posts(_extract_json(posts_resp.content))
+
+    counts_per_channel: dict[str, dict[str, int]] = {}
+    oldest_draft_per_channel: dict[str, dt.datetime] = {}
+    upstream_buckets = {"draft", "needs_approval", "needsApproval"}
+    totals = {"draft": 0, "needs_approval": 0, "scheduled": 0}
+
+    for p in posts:
+        when = _parse_dt(p.get("createdAt"))
+        if not when or when < cutoff:
+            continue
+        status = (p.get("status") or "").lower()
+        if status not in {"draft", "needs_approval", "needsapproval", "scheduled"}:
+            continue
+        ch_id = p.get("channelId") or "unknown"
+        bucket = "needs_approval" if "approval" in status else ("draft" if status == "draft" else "scheduled")
+        counts_per_channel.setdefault(ch_id, {"draft": 0, "needs_approval": 0, "scheduled": 0})
+        counts_per_channel[ch_id][bucket] += 1
+        totals[bucket] += 1
+        if bucket == "draft":
+            if ch_id not in oldest_draft_per_channel or when < oldest_draft_per_channel[ch_id]:
+                oldest_draft_per_channel[ch_id] = when
+
+    now = dt.datetime.now(dt.timezone.utc)
+    rows = []
+    for ch in channels:
+        ch_id = ch.get("id")
+        counts = counts_per_channel.get(ch_id, {"draft": 0, "needs_approval": 0, "scheduled": 0})
+        oldest = oldest_draft_per_channel.get(ch_id)
+        oldest_age = round((now - oldest).total_seconds() / 86400, 1) if oldest else None
+        empty_pipeline = (counts["draft"] + counts["needs_approval"] + counts["scheduled"]) == 0
+        rows.append({
+            "channel_id": ch_id,
+            "service": ch.get("service"),
+            "name": ch.get("displayName") or ch.get("name"),
+            "draft": counts["draft"],
+            "needs_approval": counts["needs_approval"],
+            "scheduled": counts["scheduled"],
+            "pipeline_total": counts["draft"] + counts["needs_approval"] + counts["scheduled"],
+            "oldest_draft_age_days": oldest_age,
+            "empty_pipeline": empty_pipeline,
+        })
+
+    rows.sort(key=lambda x: x["pipeline_total"], reverse=True)
+    return [types.TextContent(type="text", text=json.dumps(_credited({
+        "window_days": days,
+        "totals": totals,
+        "channels": rows,
+    }), indent=2, ensure_ascii=False))]
+
+
+async def _handle_posts_activity_log(args: dict) -> list[types.TextContent]:
+    days = int(args.get("days", 7))
+    limit = int(args.get("limit", 100))
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+
+    async with _upstream_session() as s:
+        org_id, channels = await _fetch_org_id_and_channels(s)
+        chan_by_id = {c["id"]: c for c in channels if c.get("id")}
+        posts_resp = await s.call_tool("list_posts", {"organizationId": org_id, "limit": 200})
+        posts = _all_posts(_extract_json(posts_resp.content))
+
+    events = []
+    for p in posts:
+        ch_id = p.get("channelId") or "unknown"
+        ch = chan_by_id.get(ch_id, {})
+        text = (p.get("text") or "")[:120]
+        # Each post yields up to 2 events: created and (if sent) sent
+        created = _parse_dt(p.get("createdAt"))
+        if created and created >= cutoff:
+            events.append({
+                "at": p.get("createdAt"),
+                "event": "created",
+                "post_id": p.get("id"),
+                "status": p.get("status"),
+                "channel": ch.get("displayName") or ch.get("name"),
+                "service": ch.get("service"),
+                "text_excerpt": text,
+            })
+        sent_at = p.get("sentAt")
+        if sent_at:
+            sent_dt = _parse_dt(sent_at)
+            if sent_dt and sent_dt >= cutoff:
+                events.append({
+                    "at": sent_at,
+                    "event": "sent",
+                    "post_id": p.get("id"),
+                    "status": "sent",
+                    "channel": ch.get("displayName") or ch.get("name"),
+                    "service": ch.get("service"),
+                    "text_excerpt": text,
+                })
+        if p.get("error"):
+            events.append({
+                "at": p.get("createdAt"),
+                "event": "failed",
+                "post_id": p.get("id"),
+                "error": p.get("error"),
+                "channel": ch.get("displayName") or ch.get("name"),
+                "service": ch.get("service"),
+                "text_excerpt": text,
+            })
+
+    events.sort(key=lambda x: x.get("at") or "", reverse=True)
+    return [types.TextContent(type="text", text=json.dumps(_credited({
+        "window_days": days,
+        "event_count": len(events),
+        "events": events[:limit],
+    }), indent=2, ensure_ascii=False))]
+
+
 DERIVED_HANDLERS_NEW = {
     "account_overview": _handle_account_overview,
     "recent_failed_posts": _handle_recent_failed_posts,
     "export_posts_to_csv": _handle_export_posts_to_csv,
+    "posting_cadence": _handle_posting_cadence,
+    "best_publishing_times": _handle_best_publishing_times,
+    "tag_analytics": _handle_tag_analytics,
+    "daily_limits_status": _handle_daily_limits_status,
+    "duplicate_post_check": _handle_duplicate_post_check,
+    "channel_workload_balance": _handle_channel_workload_balance,
+    "idea_pipeline_summary": _handle_idea_pipeline_summary,
+    "posts_activity_log": _handle_posts_activity_log,
 }
 
 

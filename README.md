@@ -1,8 +1,8 @@
 # Buffer Connector
 
-> **Buffer Connector — built by Yahya.** A self-hosted middleware MCP server that proxies Buffer's official MCP with token auth, CORS, audit logging, derived analyses, and skill prompts.
+> **Buffer Connector — built by Yahya.** A self-hosted middleware MCP server that proxies Buffer's official MCP with token auth, CORS, audit logging, **13 derived analytics tools**, and 3 skill prompts.
 
-A Model Context Protocol server that sits between your Claude / ChatGPT / Cursor clients and Buffer's hosted MCP at `mcp.buffer.com`. Wraps Buffer's 11 native tools 1:1, adds per-client token auth so multiple agents can share one Buffer account without sharing the Buffer access token, logs every tool call for audit, and adds 5 derived analyses + 3 skill prompts on top.
+A Model Context Protocol server that sits between your Claude / ChatGPT / Cursor clients and Buffer's hosted MCP at `mcp.buffer.com`. Wraps Buffer's 11 native tools 1:1, adds per-client token auth so multiple agents can share one Buffer account without sharing the Buffer access token, logs every tool call for audit, and adds 13 derived analyses + 3 skill prompts on top — **24 tools total**.
 
 Built with the same hardening as my other MCPs ([gsc-mcp](https://github.com/thesyedyahya/gsc-mcp), [ga4-mcp](https://github.com/thesyedyahya/ga4-mcp), [gtm-mcp](https://github.com/thesyedyahya/gtm-mcp)) — streamable-HTTP transport, CORS, no-compress, `/healthz`, the bare-`/mcp` path-rewrite fix, and the missing-capabilities fix that makes the Claude web connector actually load.
 
@@ -23,14 +23,42 @@ This server fixes that:
 
 These pass through 1:1 — same names, same schemas, same return shapes. Buffer's tool catalogue is fetched at startup and re-exported.
 
-**Derived (added by this server)**
+**Derived analyses (13 tools — added by this server)**
+
+*Overview + audit*
 
 | Tool | What it does |
 |---|---|
-| `find_inactive_channels` | Channels with no posts in the last N days. Useful for catching dead accounts or tracking gaps. |
-| `posts_summary` | Counts of sent / queued / draft / needs_approval posts per channel over a window. Content-pipeline health check. |
+| `account_overview` | One-shot snapshot: account + organization + channels + per-channel status counts + alerts. Call this first for general questions. |
+| `posts_summary` | Counts of sent / scheduled / draft / needs_approval / failed posts per channel over a window. |
+| `find_inactive_channels` | Channels with no posts in the last N days + connection state (disconnected/locked). |
+| `recent_failed_posts` | Operational triage of failed/errored posts with cause and channel context. |
 
-Each derived tool collapses 3-5 Buffer calls (`list_channels` + N × `list_posts`) into one, saving the LLM round-trips and your Buffer rate-limit budget.
+*Publishing intelligence*
+
+| Tool | What it does |
+|---|---|
+| `posting_cadence` | Posts/day average, longest gap, and silent streaks per channel. |
+| `best_publishing_times` | Hour-of-day × day-of-week histogram of when posts actually go out, in any IANA timezone. |
+| `daily_limits_status` | Per-channel posting headroom for today via Buffer's `dailyPostingLimits` query — `safe` / `approaching_limit` / `blocked`. |
+| `channel_workload_balance` | Compare actual publishing volume per channel against a target weekly volume. `over_served` / `on_target` / `under_served` labels. |
+| `idea_pipeline_summary` | Upstream content snapshot — drafts, needs_approval, scheduled, oldest-draft age, empty-pipeline flags. |
+
+*Content quality*
+
+| Tool | What it does |
+|---|---|
+| `tag_analytics` | Tag-usage counts, untagged-post ratio, per-channel tag frequency. |
+| `duplicate_post_check` | Find near-duplicate posts via token-set Jaccard similarity. Supports `draft_text` mode to check a new draft against the catalogue before publishing. |
+| `posts_activity_log` | Time-sorted feed of recent post events (created/sent/failed) across all channels. |
+
+*Export*
+
+| Tool | What it does |
+|---|---|
+| `export_posts_to_csv` | CSV-formatted post export ready for Excel / Sheets. Status filter, configurable window, attribution footer. |
+
+Every derived tool stamps a `_credit` field with attribution (tool name, author, repo) on its JSON output. Most collapse 2-5 Buffer calls into one, saving the LLM round-trips and the Buffer rate-limit budget.
 
 ## Highlights
 
