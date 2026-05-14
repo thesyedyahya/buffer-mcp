@@ -1,8 +1,8 @@
-# buffer-mcp
+# Buffer Connector
 
-> **Self-hosted middleware MCP server for Buffer — proxies Buffer's official MCP with token auth, CORS, audit logging, and derived analyses.**
+> **Buffer Connector — built by Yahya.** A self-hosted middleware MCP server that proxies Buffer's official MCP with token auth, CORS, audit logging, derived analyses, and skill prompts.
 
-A Model Context Protocol server that sits between your Claude / ChatGPT / Cursor clients and Buffer's hosted MCP at `mcp.buffer.com`. Wraps Buffer's 11 tools 1:1, adds per-client token auth so multiple agents can share one Buffer account without sharing the Buffer access token, logs every tool call for audit, and adds derived analyses on top.
+A Model Context Protocol server that sits between your Claude / ChatGPT / Cursor clients and Buffer's hosted MCP at `mcp.buffer.com`. Wraps Buffer's 11 native tools 1:1, adds per-client token auth so multiple agents can share one Buffer account without sharing the Buffer access token, logs every tool call for audit, and adds 5 derived analyses + 3 skill prompts on top.
 
 Built with the same hardening as my other MCPs ([gsc-mcp](https://github.com/thesyedyahya/gsc-mcp), [ga4-mcp](https://github.com/thesyedyahya/ga4-mcp), [gtm-mcp](https://github.com/thesyedyahya/gtm-mcp)) — streamable-HTTP transport, CORS, no-compress, `/healthz`, the bare-`/mcp` path-rewrite fix, and the missing-capabilities fix that makes the Claude web connector actually load.
 
@@ -156,4 +156,4 @@ MIT. See [LICENSE](LICENSE).
 
 ## About
 
-Maintained by [@thesyedyahya](https://github.com/thesyedyahya). I build production MCP servers for Claude, ChatGPT, and Cursor — custom ones over any API, or hardened proxies in front of vendor MCPs. If you need one, open an issue or reach me on Upwork or Fiverr.
+**Buffer Connector** is built by Yahya ([@thesyedyahya](https://github.com/thesyedyahya)). I build production MCP servers and connectors for Claude, ChatGPT, and Cursor — custom ones over any API, or hardened middleware proxies in front of vendor MCPs. If you need one, open an issue or reach me on Upwork or Fiverr.

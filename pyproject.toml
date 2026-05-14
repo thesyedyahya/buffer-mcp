@@ -1,12 +1,12 @@
 [project]
 name = "buffer-mcp"
 version = "0.1.0"
-description = "Self-hosted middleware MCP server for Buffer — proxies Buffer's official MCP with token auth, CORS, audit logging, and derived analyses"
+description = "Buffer Connector built by Yahya — self-hosted middleware MCP server that proxies Buffer's official MCP with token auth, CORS, audit logging, and derived analyses"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-authors = [{name = "Syed Yahya", email = "syed.yahya@users.noreply.github.com"}]
-keywords = ["mcp", "buffer", "social media", "claude", "anthropic"]
+authors = [{name = "Yahya", email = "syed.yahya@users.noreply.github.com"}]
+keywords = ["mcp", "buffer", "buffer connector", "social media", "claude", "anthropic"]
 dependencies = [
     "mcp[cli]>=1.3.0",
     "python-dotenv>=1.0.0",

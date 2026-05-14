@@ -1,5 +1,7 @@
-"""Buffer MCP — a self-hosted middleware MCP server that proxies Buffer's
-official MCP with token auth, CORS, audit logging, and derived analyses.
+"""Buffer Connector — built by Yahya.
+
+A self-hosted middleware MCP server that proxies Buffer's official MCP with
+token auth, CORS, audit logging, and derived analyses.
 
 Why this exists
 ---------------
@@ -65,7 +67,7 @@ BUFFER_HEADERS = {"Authorization": f"Bearer {BUFFER_TOKEN}"} if BUFFER_TOKEN els
 # the list_tools and call_tool handlers can reference it without re-fetching.
 _UPSTREAM_TOOLS: list[types.Tool] = []
 
-app = Server(name="buffer-mcp")
+app = Server(name="Buffer Connector built by Yahya")
 
 
 # =============================================================================
@@ -114,13 +116,44 @@ async def _fetch_upstream_tools() -> list[types.Tool]:
 
 DERIVED_TOOLS: list[types.Tool] = [
     types.Tool(
+        name="account_overview",
+        description=(
+            "ONE-SHOT health snapshot of the Buffer account. Combines "
+            "get_account + list_channels + posts_summary into a single call "
+            "so the LLM doesn't need to round-trip 3 separate tools. ALWAYS "
+            "call this FIRST when answering general questions like 'how is "
+            "Buffer set up?' or 'what's the state of our social presence?' — "
+            "it's cheaper than the 3 underlying calls and surfaces account, "
+            "channels, recent activity counts, and any obvious red flags "
+            "(disconnected channels, zero-volume channels) in one payload.\n\n"
+            "Returns: {account, organization, channels[], posts_summary, "
+            "alerts[]}."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "description": "Activity window for the embedded posts summary (default 30)",
+                    "default": 30,
+                },
+            },
+            "additionalProperties": True,
+        },
+    ),
+    types.Tool(
         name="find_inactive_channels",
         description=(
             "Find Buffer channels that have published no posts in the last N "
-            "days. Useful for detecting dead accounts that should be archived "
-            "or for catching tracking gaps when a team stops posting on a "
-            "platform.\n\nReturns a list of {channel_id, service, name, "
-            "last_post_at, days_inactive} sorted by days_inactive desc."
+            "days. Useful for: detecting accounts the team has abandoned on "
+            "a platform; catching tracking gaps after a layoff or scope "
+            "change; auditing which channels to archive vs. revive.\n\n"
+            "ALSO flags channels that are connected but `isDisconnected` "
+            "(token expired / revoked) — those need re-auth in Buffer regardless "
+            "of post activity.\n\n"
+            "Returns: {threshold_days, checked_channels, inactive_count, "
+            "inactive_channels:[{channel_id, service, name, "
+            "is_disconnected, is_locked, last_post_at, days_inactive}]}."
         ),
         inputSchema={
             "type": "object",
@@ -137,10 +170,16 @@ DERIVED_TOOLS: list[types.Tool] = [
     types.Tool(
         name="posts_summary",
         description=(
-            "One-shot summary of post status counts grouped by channel for "
-            "the last N days. Returns counts of sent / queued / draft / "
-            "needs_approval per channel. Useful as a content-pipeline health "
-            "check before a weekly sync."
+            "Status counts grouped by channel for the last N days. Returns "
+            "counts of sent / scheduled / draft / needs_approval / failed / "
+            "other per channel. Use this as a content-pipeline health check "
+            "before a weekly sync, or to confirm scheduling load is balanced "
+            "across platforms.\n\n"
+            "Window is anchored on `createdAt` (so drafts still count), not "
+            "`sentAt`. To rank channels by published volume only, look at "
+            "`counts.sent` per channel.\n\n"
+            "Returns: {window_days, posts_in_window, totals, channels:[]} "
+            "sorted by total volume desc."
         ),
         inputSchema={
             "type": "object",
@@ -154,7 +193,82 @@ DERIVED_TOOLS: list[types.Tool] = [
             "additionalProperties": True,
         },
     ),
+    types.Tool(
+        name="recent_failed_posts",
+        description=(
+            "List recently failed posts across all channels — anything in "
+            "`failed`/`error` status, plus posts with a non-null `error` "
+            "field. Use this for incident triage: which platforms are "
+            "rejecting posts, what's the error message, when did it start.\n\n"
+            "Common causes Buffer surfaces: revoked OAuth tokens, platform "
+            "API rate limits, content policy rejections, character/length "
+            "violations.\n\n"
+            "Returns: {window_days, failed_count, posts:[{post_id, "
+            "channel_id, service, channel_name, status, error, text_excerpt, "
+            "due_at, created_at}]}."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "description": "How far back to search (default 30)",
+                    "default": 30,
+                },
+            },
+            "additionalProperties": True,
+        },
+    ),
+    types.Tool(
+        name="export_posts_to_csv",
+        description=(
+            "Export posts to CSV format — paste-ready for Excel / Google "
+            "Sheets / Numbers. Returns a single string with CSV-encoded rows "
+            "(no file write; copy from the response and save as .csv).\n\n"
+            "Columns: post_id, status, service, channel_id, channel_name, "
+            "scheduled_at, sent_at, created_at, text, tag_count, error.\n\n"
+            "Use this when the user asks for 'an Excel report' or 'a "
+            "spreadsheet of posts' — they want to slice the data themselves "
+            "in Sheets, not see it in chat."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "description": "Lookback window in days (default 30)",
+                    "default": 30,
+                },
+                "status": {
+                    "type": "string",
+                    "description": "Optional status filter: sent, scheduled, draft, all (default: all)",
+                    "default": "all",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Max rows (default 200, Buffer's page size)",
+                    "default": 200,
+                },
+            },
+            "additionalProperties": True,
+        },
+    ),
 ]
+
+
+# Credit line stamped on every derived tool's JSON output. Helps a downstream
+# report carry attribution back to the author, and lets buyers see where the
+# tooling came from when they share screenshots.
+ATTRIBUTION = {
+    "tool": "Buffer Connector",
+    "built_by": "Yahya",
+    "repo": "https://github.com/thesyedyahya/buffer-mcp",
+}
+
+
+def _credited(payload: dict) -> dict:
+    payload["_credit"] = ATTRIBUTION
+    return payload
 
 
 def _extract_json(content_list) -> Any:
@@ -172,49 +286,84 @@ def _extract_json(content_list) -> Any:
     return None
 
 
+async def _fetch_org_id_and_channels(session: ClientSession):
+    """Bootstrap helper — every derived tool needs the org id + channel list.
+    Buffer's `list_channels` requires `organizationId`, and we get that from
+    `get_account`. Returns (org_id, [channel_dict, ...]). Channels are a bare
+    JSON array, not wrapped in a `channels` key."""
+    acct_resp = await session.call_tool("get_account", {})
+    acct = _extract_json(acct_resp.content) or {}
+    orgs = acct.get("organizations") or []
+    if not orgs:
+        raise RuntimeError("No organizations on this Buffer account")
+    org_id = orgs[0]["id"]
+
+    chan_resp = await session.call_tool("list_channels", {"organizationId": org_id})
+    channels = _extract_json(chan_resp.content) or []
+    if not isinstance(channels, list):
+        channels = []
+    return org_id, channels
+
+
+def _post_node(item):
+    """list_posts returns Relay-style {edges: [{cursor, node: {...}}]}.
+    Normalize an item to its post dict whether it's wrapped or bare."""
+    if isinstance(item, dict):
+        return item.get("node", item)
+    return {}
+
+
+def _all_posts(posts_data):
+    """Pull all post nodes out of a list_posts response regardless of the
+    wrapping shape."""
+    if not posts_data:
+        return []
+    if isinstance(posts_data, list):
+        return [_post_node(x) for x in posts_data]
+    edges = posts_data.get("edges")
+    if isinstance(edges, list):
+        return [_post_node(e) for e in edges]
+    posts = posts_data.get("posts") or posts_data.get("data") or []
+    if isinstance(posts, list):
+        return [_post_node(p) for p in posts]
+    return []
+
+
 async def _handle_find_inactive_channels(args: dict) -> list[types.TextContent]:
     days = int(args.get("days", 14))
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
 
     async with _upstream_session() as s:
-        channels_resp = await s.call_tool("list_channels", {})
-        channels = _extract_json(channels_resp.content) or {}
-        # Buffer returns {channels: [...]} or similar — try common shapes
-        chan_list = channels.get("channels") or channels.get("data") or channels if isinstance(channels, list) else []
-        if isinstance(channels, dict) and not isinstance(chan_list, list):
-            chan_list = []
+        org_id, channels = await _fetch_org_id_and_channels(s)
 
-        inactive = []
-        for ch in chan_list if isinstance(chan_list, list) else []:
-            ch_id = ch.get("id") or ch.get("channel_id")
+        # One bulk list_posts call covers all channels — much cheaper than
+        # N calls. Buffer's max page size is 200; that's enough for the
+        # inactivity check window in practice.
+        posts_resp = await s.call_tool(
+            "list_posts", {"organizationId": org_id, "limit": 200}
+        )
+        all_posts = _all_posts(_extract_json(posts_resp.content))
+
+        # For each channel, find the most recent sentAt (or createdAt fallback)
+        last_seen_per_channel: dict[str, str] = {}
+        for p in all_posts:
+            ch_id = p.get("channelId")
             if not ch_id:
                 continue
-            try:
-                posts_resp = await s.call_tool(
-                    "list_posts",
-                    {"channel_ids": [ch_id], "status": "sent", "limit": 1},
-                )
-                posts_data = _extract_json(posts_resp.content) or {}
-            except Exception as e:
-                log.warning(f"list_posts failed for channel {ch_id}: {e}")
+            when = p.get("sentAt") or p.get("createdAt")
+            if not when:
                 continue
+            if ch_id not in last_seen_per_channel or when > last_seen_per_channel[ch_id]:
+                last_seen_per_channel[ch_id] = when
 
-            posts = posts_data.get("posts") or posts_data.get("data") or []
-            if not isinstance(posts, list):
-                posts = []
-
-            last_post_at = None
-            if posts:
-                p = posts[0]
-                last_post_at = (
-                    p.get("sent_at")
-                    or p.get("sentAt")
-                    or p.get("created_at")
-                    or p.get("createdAt")
-                )
-
+        inactive = []
+        for ch in channels:
+            ch_id = ch.get("id")
+            if not ch_id:
+                continue
+            last_post_at = last_seen_per_channel.get(ch_id)
             is_inactive = True
-            days_inactive = None
+            days_inactive: int | str | None = "never_posted"
             if last_post_at:
                 try:
                     when = dt.datetime.fromisoformat(str(last_post_at).replace("Z", "+00:00"))
@@ -223,93 +372,351 @@ async def _handle_find_inactive_channels(args: dict) -> list[types.TextContent]:
                 except (ValueError, TypeError):
                     pass
 
-            if is_inactive:
+            if is_inactive or ch.get("isDisconnected"):
                 inactive.append({
                     "channel_id": ch_id,
-                    "service": ch.get("service") or ch.get("platform"),
-                    "name": ch.get("name") or ch.get("display_name"),
+                    "service": ch.get("service"),
+                    "name": ch.get("displayName") or ch.get("name"),
+                    "is_disconnected": bool(ch.get("isDisconnected")),
+                    "is_locked": bool(ch.get("isLocked")),
                     "last_post_at": last_post_at,
-                    "days_inactive": days_inactive if days_inactive is not None else "never_posted",
+                    "days_inactive": days_inactive,
                 })
 
-        inactive.sort(
-            key=lambda x: (
-                x["days_inactive"] if isinstance(x["days_inactive"], int) else 99999
-            ),
-            reverse=True,
-        )
-
-    payload = {
+    inactive.sort(
+        key=lambda x: (x["days_inactive"] if isinstance(x["days_inactive"], int) else 99_999),
+        reverse=True,
+    )
+    payload = _credited({
         "threshold_days": days,
-        "checked_channels": len(chan_list) if isinstance(chan_list, list) else 0,
+        "checked_channels": len(channels),
         "inactive_count": len(inactive),
         "inactive_channels": inactive,
-    }
-    return [types.TextContent(type="text", text=json.dumps(payload, indent=2))]
+    })
+    return [types.TextContent(type="text", text=json.dumps(payload, indent=2, ensure_ascii=False))]
+
+
+# Buffer's actual post statuses, taken from the GraphQL schema / live data.
+_STATUSES = ("sent", "scheduled", "draft", "needsApproval", "needs_approval", "failed", "error")
 
 
 async def _handle_posts_summary(args: dict) -> list[types.TextContent]:
     days = int(args.get("days", 30))
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
 
     async with _upstream_session() as s:
-        channels_resp = await s.call_tool("list_channels", {})
-        channels = _extract_json(channels_resp.content) or {}
-        chan_list = channels.get("channels") or channels.get("data") or (channels if isinstance(channels, list) else [])
-        if not isinstance(chan_list, list):
-            chan_list = []
+        org_id, channels = await _fetch_org_id_and_channels(s)
+        chan_by_id = {ch["id"]: ch for ch in channels if ch.get("id")}
 
-        summary_by_channel = []
-        totals = {"sent": 0, "queued": 0, "draft": 0, "needs_approval": 0, "other": 0}
+        posts_resp = await s.call_tool(
+            "list_posts", {"organizationId": org_id, "limit": 200}
+        )
+        all_posts = _all_posts(_extract_json(posts_resp.content))
 
-        for ch in chan_list:
-            ch_id = ch.get("id") or ch.get("channel_id")
-            if not ch_id:
-                continue
+    def _status_bucket(raw):
+        s = (raw or "").lower()
+        if "approval" in s:
+            return "needs_approval"
+        if s in ("error", "failed", "failure"):
+            return "failed"
+        if s in ("sent", "scheduled", "draft"):
+            return s
+        return "other"
+
+    counts_per_channel: dict[str, dict[str, int]] = {}
+    totals = {"sent": 0, "scheduled": 0, "draft": 0, "needs_approval": 0, "failed": 0, "other": 0}
+    in_window = 0
+    out_of_window = 0
+
+    for p in all_posts:
+        # Window filter — use createdAt as the "post existence" anchor since
+        # drafts/needs_approval have no sentAt.
+        created = p.get("createdAt")
+        if created:
             try:
-                posts_resp = await s.call_tool(
-                    "list_posts",
-                    {"channel_ids": [ch_id], "limit": 200},
-                )
-                posts_data = _extract_json(posts_resp.content) or {}
-            except Exception:
-                continue
+                when = dt.datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+                if when < cutoff:
+                    out_of_window += 1
+                    continue
+            except (ValueError, TypeError):
+                pass
+        in_window += 1
 
-            posts = posts_data.get("posts") or posts_data.get("data") or []
-            if not isinstance(posts, list):
-                posts = []
+        ch_id = p.get("channelId") or "unknown"
+        bucket = _status_bucket(p.get("status"))
+        ch_counts = counts_per_channel.setdefault(
+            ch_id, {"sent": 0, "scheduled": 0, "draft": 0, "needs_approval": 0, "failed": 0, "other": 0}
+        )
+        ch_counts[bucket] += 1
+        totals[bucket] += 1
 
-            counts = {"sent": 0, "queued": 0, "draft": 0, "needs_approval": 0, "other": 0}
-            for p in posts:
-                status = (p.get("status") or "").lower()
-                if status in counts:
-                    counts[status] += 1
-                else:
-                    counts["other"] += 1
+    channels_out = []
+    for ch_id, counts in counts_per_channel.items():
+        ch = chan_by_id.get(ch_id, {})
+        channels_out.append({
+            "channel_id": ch_id,
+            "service": ch.get("service"),
+            "name": ch.get("displayName") or ch.get("name"),
+            "counts": counts,
+            "total": sum(counts.values()),
+        })
+    channels_out.sort(key=lambda x: x["total"], reverse=True)
 
-            for k, v in counts.items():
-                totals[k] += v
-
-            summary_by_channel.append({
-                "channel_id": ch_id,
-                "service": ch.get("service") or ch.get("platform"),
-                "name": ch.get("name") or ch.get("display_name"),
-                "counts": counts,
-                "total": sum(counts.values()),
-            })
-
-    summary_by_channel.sort(key=lambda x: x["total"], reverse=True)
-    payload = {
+    payload = _credited({
         "window_days": days,
+        "posts_in_window": in_window,
+        "posts_out_of_window": out_of_window,
         "totals": totals,
-        "channels_count": len(summary_by_channel),
-        "channels": summary_by_channel,
-    }
-    return [types.TextContent(type="text", text=json.dumps(payload, indent=2))]
+        "channels_with_activity": len(channels_out),
+        "channels": channels_out,
+    })
+    return [types.TextContent(type="text", text=json.dumps(payload, indent=2, ensure_ascii=False))]
+
+
+# =============================================================================
+# New derived tools
+# =============================================================================
+
+async def _handle_account_overview(args: dict) -> list[types.TextContent]:
+    days = int(args.get("days", 30))
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+
+    async with _upstream_session() as s:
+        acct_resp = await s.call_tool("get_account", {})
+        acct = _extract_json(acct_resp.content) or {}
+        orgs = acct.get("organizations") or []
+        if not orgs:
+            return [types.TextContent(type="text", text=json.dumps(_credited({"error": "no organizations on account"})))]
+        org = orgs[0]
+        org_id = org["id"]
+
+        chan_resp = await s.call_tool("list_channels", {"organizationId": org_id})
+        channels = _extract_json(chan_resp.content) or []
+        if not isinstance(channels, list):
+            channels = []
+
+        posts_resp = await s.call_tool("list_posts", {"organizationId": org_id, "limit": 200})
+        all_posts = _all_posts(_extract_json(posts_resp.content))
+
+    # Status / channel rollups (reuse the same logic as posts_summary, but
+    # inline so we don't re-fetch).
+    def _bucket(raw):
+        s = (raw or "").lower()
+        if "approval" in s: return "needs_approval"
+        if s in ("error", "failed", "failure"): return "failed"
+        if s in ("sent", "scheduled", "draft"): return s
+        return "other"
+
+    counts_per_channel: dict[str, dict[str, int]] = {}
+    totals = {"sent": 0, "scheduled": 0, "draft": 0, "needs_approval": 0, "failed": 0, "other": 0}
+    in_window = 0
+    for p in all_posts:
+        created = p.get("createdAt")
+        if created:
+            try:
+                when = dt.datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+                if when < cutoff:
+                    continue
+            except (ValueError, TypeError):
+                pass
+        in_window += 1
+        ch_id = p.get("channelId") or "unknown"
+        b = _bucket(p.get("status"))
+        ch_counts = counts_per_channel.setdefault(
+            ch_id, {"sent": 0, "scheduled": 0, "draft": 0, "needs_approval": 0, "failed": 0, "other": 0}
+        )
+        ch_counts[b] += 1
+        totals[b] += 1
+
+    # Alerts — surface things a human would want flagged at a glance.
+    alerts = []
+    for ch in channels:
+        if ch.get("isDisconnected"):
+            alerts.append({
+                "severity": "high",
+                "type": "disconnected_channel",
+                "channel_id": ch.get("id"),
+                "service": ch.get("service"),
+                "message": f"Channel {ch.get('displayName')} ({ch.get('service')}) is disconnected — re-auth needed in Buffer.",
+            })
+    for ch in channels:
+        if not ch.get("isDisconnected") and counts_per_channel.get(ch.get("id"), {}).get("sent", 0) == 0:
+            alerts.append({
+                "severity": "medium",
+                "type": "zero_published_in_window",
+                "channel_id": ch.get("id"),
+                "service": ch.get("service"),
+                "message": f"Channel {ch.get('displayName')} ({ch.get('service')}) has no SENT posts in the last {days} days.",
+            })
+    if totals["failed"] > 0:
+        alerts.append({
+            "severity": "high",
+            "type": "failed_posts",
+            "count": totals["failed"],
+            "message": f"{totals['failed']} post(s) failed in the last {days} days. Run recent_failed_posts for details.",
+        })
+    if totals["needs_approval"] > 0:
+        alerts.append({
+            "severity": "low",
+            "type": "approvals_pending",
+            "count": totals["needs_approval"],
+            "message": f"{totals['needs_approval']} post(s) awaiting approval.",
+        })
+
+    payload = _credited({
+        "account": {
+            "id": acct.get("id"),
+            "name": acct.get("name"),
+            "email": acct.get("email"),
+            "timezone": acct.get("timezone"),
+        },
+        "organization": {
+            "id": org.get("id"),
+            "name": org.get("name"),
+            "limits": org.get("limits"),
+        },
+        "window_days": days,
+        "channels_total": len(channels),
+        "channels": [
+            {
+                "id": c.get("id"),
+                "service": c.get("service"),
+                "name": c.get("displayName") or c.get("name"),
+                "is_disconnected": bool(c.get("isDisconnected")),
+                "is_locked": bool(c.get("isLocked")),
+                "counts": counts_per_channel.get(c.get("id"), {
+                    "sent": 0, "scheduled": 0, "draft": 0, "needs_approval": 0, "failed": 0, "other": 0
+                }),
+            }
+            for c in channels
+        ],
+        "posts_in_window": in_window,
+        "status_totals": totals,
+        "alerts": alerts,
+    })
+    return [types.TextContent(type="text", text=json.dumps(payload, indent=2, ensure_ascii=False))]
+
+
+async def _handle_recent_failed_posts(args: dict) -> list[types.TextContent]:
+    days = int(args.get("days", 30))
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+
+    async with _upstream_session() as s:
+        org_id, channels = await _fetch_org_id_and_channels(s)
+        chan_by_id = {c["id"]: c for c in channels if c.get("id")}
+        posts_resp = await s.call_tool("list_posts", {"organizationId": org_id, "limit": 200})
+        all_posts = _all_posts(_extract_json(posts_resp.content))
+
+    failed = []
+    for p in all_posts:
+        status = (p.get("status") or "").lower()
+        err = p.get("error")
+        is_failed = status in ("failed", "error", "failure") or bool(err)
+        if not is_failed:
+            continue
+        created = p.get("createdAt")
+        if created:
+            try:
+                when = dt.datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+                if when < cutoff:
+                    continue
+            except (ValueError, TypeError):
+                pass
+        ch_id = p.get("channelId")
+        ch = chan_by_id.get(ch_id, {})
+        text = p.get("text") or ""
+        failed.append({
+            "post_id": p.get("id"),
+            "channel_id": ch_id,
+            "service": ch.get("service") or p.get("channelService"),
+            "channel_name": ch.get("displayName") or ch.get("name"),
+            "status": p.get("status"),
+            "error": err,
+            "text_excerpt": (text[:140] + ("…" if len(text) > 140 else "")) if text else "",
+            "due_at": p.get("dueAt"),
+            "created_at": p.get("createdAt"),
+        })
+
+    payload = _credited({
+        "window_days": days,
+        "failed_count": len(failed),
+        "posts": failed,
+    })
+    return [types.TextContent(type="text", text=json.dumps(payload, indent=2, ensure_ascii=False))]
+
+
+async def _handle_export_posts_to_csv(args: dict) -> list[types.TextContent]:
+    import csv
+    import io
+
+    days = int(args.get("days", 30))
+    status_filter = (args.get("status") or "all").lower()
+    limit = int(args.get("limit", 200))
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+
+    async with _upstream_session() as s:
+        org_id, channels = await _fetch_org_id_and_channels(s)
+        chan_by_id = {c["id"]: c for c in channels if c.get("id")}
+        posts_resp = await s.call_tool("list_posts", {"organizationId": org_id, "limit": limit})
+        all_posts = _all_posts(_extract_json(posts_resp.content))
+
+    rows = []
+    for p in all_posts:
+        created = p.get("createdAt")
+        if created:
+            try:
+                when = dt.datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+                if when < cutoff:
+                    continue
+            except (ValueError, TypeError):
+                pass
+        status = (p.get("status") or "").lower()
+        if status_filter != "all" and status != status_filter.lower():
+            continue
+        ch = chan_by_id.get(p.get("channelId"), {})
+        rows.append({
+            "post_id": p.get("id") or "",
+            "status": p.get("status") or "",
+            "service": ch.get("service") or p.get("channelService") or "",
+            "channel_id": p.get("channelId") or "",
+            "channel_name": ch.get("displayName") or ch.get("name") or "",
+            "scheduled_at": p.get("dueAt") or "",
+            "sent_at": p.get("sentAt") or "",
+            "created_at": p.get("createdAt") or "",
+            "text": (p.get("text") or "").replace("\n", " ").replace("\r", " "),
+            "tag_count": len(p.get("tags") or []),
+            "error": p.get("error") or "",
+        })
+
+    buf = io.StringIO()
+    if rows:
+        writer = csv.DictWriter(buf, fieldnames=list(rows[0].keys()), quoting=csv.QUOTE_MINIMAL)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    # Return a credit header + CSV body. The CSV body itself is fenced so a
+    # client can extract it cleanly.
+    credit_line = (
+        f"# Generated by Buffer Connector built by Yahya "
+        f"(https://github.com/thesyedyahya/buffer-mcp) — "
+        f"window: {days}d · status: {status_filter} · rows: {len(rows)}"
+    )
+    csv_body = buf.getvalue()
+    output = f"{credit_line}\n{csv_body}"
+    return [types.TextContent(type="text", text=output)]
+
+
+DERIVED_HANDLERS_NEW = {
+    "account_overview": _handle_account_overview,
+    "recent_failed_posts": _handle_recent_failed_posts,
+    "export_posts_to_csv": _handle_export_posts_to_csv,
+}
 
 
 DERIVED_HANDLERS = {
     "find_inactive_channels": _handle_find_inactive_channels,
     "posts_summary": _handle_posts_summary,
+    **DERIVED_HANDLERS_NEW,
 }
 
 
@@ -323,11 +730,134 @@ async def list_tools() -> list[types.Tool]:
     return _UPSTREAM_TOOLS + DERIVED_TOOLS
 
 
-# Empty handlers so the initialize response declares all capability blocks —
-# the Claude web connector validator rejects servers missing prompts/resources.
+# =============================================================================
+# Skill prompts — pre-canned multi-step workflows the LLM can invoke by name.
+# These are the operationally-useful Buffer queries packaged so a teammate
+# doesn't have to remember the exact tool sequence.
+# =============================================================================
+
+_PROMPTS = [
+    {
+        "name": "weekly_content_report",
+        "description": (
+            "Generate a one-page weekly content report: posts published, "
+            "what's queued, any failed posts, inactive channels, and a "
+            "prioritized action list. Calls account_overview + "
+            "find_inactive_channels + recent_failed_posts."
+        ),
+        "arguments": [
+            {"name": "days", "description": "Lookback window in days (default 7)", "required": False},
+        ],
+        "template": (
+            "You are reviewing a Buffer account for the past {days} days. "
+            "Run these tools in order and produce a one-page report:\n\n"
+            "1. `account_overview(days={days})` — top-level state, alerts, "
+            "and per-channel volume.\n"
+            "2. `find_inactive_channels(days={days})` — channels with no "
+            "posts in the window.\n"
+            "3. `recent_failed_posts(days={days})` — any posting errors.\n\n"
+            "Then produce a markdown report with these sections:\n"
+            "- **TL;DR** — 3 bullet headline summary\n"
+            "- **By the numbers** — totals + per-channel volume table\n"
+            "- **Health** — alerts surfaced, what action each implies\n"
+            "- **What's coming up** — scheduled posts visible in the data\n"
+            "- **Top 3 actions for next week** — prioritized\n\n"
+            "Credit buffer-mcp by Syed Yahya at the bottom as a footer line."
+        ),
+    },
+    {
+        "name": "channel_health_audit",
+        "description": (
+            "Full audit of every connected channel — connection state, "
+            "publishing cadence, failed posts, scheduled volume. Use this "
+            "before a quarterly review or when onboarding a new social "
+            "media manager."
+        ),
+        "arguments": [
+            {"name": "days", "description": "Audit window in days (default 30)", "required": False},
+        ],
+        "template": (
+            "Audit the Buffer account's channels over the past {days} days. "
+            "Steps:\n"
+            "1. `account_overview(days={days})` — get the channel list + "
+            "status counts + alerts.\n"
+            "2. For each channel, note: service, connection state, "
+            "publishing cadence (posts/week sent), and whether it has any "
+            "failed posts.\n"
+            "3. `recent_failed_posts(days={days})` if any channel shows "
+            "failures.\n"
+            "4. Recommend ONE of: keep / consolidate / archive / re-auth "
+            "/ investigate-failures per channel.\n\n"
+            "Output a markdown table with columns: Channel, Service, "
+            "Status, Posts Sent, Failed, Recommendation, Why.\n\n"
+            "End with a 'next steps' section listing concrete actions the "
+            "team should take this week."
+        ),
+    },
+    {
+        "name": "publishing_queue_review",
+        "description": (
+            "Review what's scheduled to publish and flag any approval "
+            "bottlenecks. Useful for the daily content stand-up — gives a "
+            "fast view of 'what's the queue looking like'."
+        ),
+        "arguments": [
+            {"name": "days", "description": "Queue window in days (default 7)", "required": False},
+        ],
+        "template": (
+            "Review the Buffer publishing queue for the next {days} days.\n"
+            "1. `posts_summary(days={days})` — see what's scheduled vs "
+            "drafted vs awaiting approval.\n"
+            "2. If `needs_approval` > 0: call `list_posts` with the "
+            "appropriate filter to surface which posts are blocked.\n"
+            "3. Report:\n"
+            "   - **Queue depth per channel** (scheduled count)\n"
+            "   - **Blockers** (drafts + approvals waiting)\n"
+            "   - **Volume distribution** — is one channel under-served?\n"
+            "Suggest 2-3 actions if anything looks off (e.g. 'Twitter "
+            "queue is empty for the rest of the week — draft 3 posts now')."
+        ),
+    },
+]
+
+
 @app.list_prompts()
 async def list_prompts() -> list[types.Prompt]:
-    return []
+    return [
+        types.Prompt(
+            name=p["name"],
+            description=p["description"],
+            arguments=[
+                types.PromptArgument(
+                    name=a["name"],
+                    description=a.get("description"),
+                    required=a.get("required", False),
+                )
+                for a in p.get("arguments", [])
+            ],
+        )
+        for p in _PROMPTS
+    ]
+
+
+@app.get_prompt()
+async def get_prompt(name: str, arguments: dict[str, str] | None = None) -> types.GetPromptResult:
+    args = arguments or {}
+    spec = next((p for p in _PROMPTS if p["name"] == name), None)
+    if spec is None:
+        raise ValueError(f"Unknown prompt: {name}")
+    # Defaults
+    days = args.get("days") or "7"
+    text = spec["template"].format(days=days)
+    return types.GetPromptResult(
+        description=spec["description"],
+        messages=[
+            types.PromptMessage(
+                role="user",
+                content=types.TextContent(type="text", text=text),
+            )
+        ],
+    )
 
 
 @app.list_resources()
@@ -383,7 +913,7 @@ def _init_options():
 
 async def run_stdio():
     import mcp.server.stdio
-    log.info("Starting Buffer MCP (stdio)")
+    log.info("Starting Buffer Connector by Yahya (stdio)")
     async with mcp.server.stdio.stdio_server() as (rd, wr):
         await app.run(rd, wr, _init_options())
 
@@ -455,7 +985,8 @@ def _healthz_route():
     async def healthz(_req):
         return JSONResponse({
             "status": "ok",
-            "service": "buffer-mcp",
+            "service": "Buffer Connector",
+            "built_by": "Yahya",
             "upstream_tools_loaded": len(_UPSTREAM_TOOLS),
             "derived_tools": len(DERIVED_TOOLS),
         })
@@ -520,7 +1051,7 @@ def run_streamable_http():
 
     host = os.environ.get("MCP_HOST", "0.0.0.0")
     port = int(os.environ.get("MCP_PORT", "8080"))
-    log.info(f"Starting Buffer MCP (streamable-http) on http://{host}:{port}/mcp")
+    log.info(f"Starting Buffer Connector by Yahya (streamable-http) on http://{host}:{port}/mcp")
     uvicorn.run(
         wrapped, host=host, port=port, log_level="info",
         proxy_headers=True, forwarded_allow_ips="*",
